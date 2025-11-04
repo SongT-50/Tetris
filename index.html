@@ -18,17 +18,6 @@
         #game-board {
             border: 2px solid #ffffff;
         }
-        #victory {
-            position: absolute;
-            font-size: 48px;
-            color: gold;
-            display: none;
-        }
-        @keyframes fadeOut {
-            from { opacity: 1; }
-            to { opacity: 0; }
-        }
-        
         #game-container {
             display: flex;
             flex-direction: column;
@@ -50,12 +39,57 @@
         #score-info ul {
             padding-left: 20px;
         }
+
+        #game-stats {
+            margin-top: 20px;
+            padding: 15px;
+            background-color: #2a2a2a;
+            border-radius: 5px;
+            min-width: 300px;
+            text-align: center;
+        }
+
+        #game-stats h2 {
+            margin: 0 0 10px 0;
+            color: #FFD700;
+        }
+
+        #game-stats p {
+            margin: 5px 0;
+            font-size: 18px;
+        }
+
+        #next-piece-container {
+            margin-top: 20px;
+            padding: 15px;
+            background-color: #2a2a2a;
+            border-radius: 5px;
+            text-align: center;
+        }
+
+        #next-piece-container h3 {
+            margin: 0 0 10px 0;
+        }
+
+        #next-piece {
+            border: 1px solid #ffffff;
+            margin: 0 auto;
+        }
     </style>
 </head>
 <body>
     <div id="game-container">
         <canvas id="game-board" width="300" height="600"></canvas>
-        <div id="victory">Victory!</div>
+        <div id="game-stats">
+            <h2>게임 정보</h2>
+            <p>점수: <span id="score">0</span></p>
+            <p>레벨: <span id="level">1</span></p>
+            <p>제거한 줄: <span id="lines">0</span></p>
+        </div>
+        <div id="next-piece-container">
+            <h3>다음 블록</h3>
+            <canvas id="next-piece" width="120" height="120"></canvas>
+        </div>
         <div id="score-info">
             <h3>점수 계산</h3>
             <ul>
@@ -69,13 +103,21 @@
     <script>
         const canvas = document.getElementById('game-board');
         const ctx = canvas.getContext('2d');
+        const nextCanvas = document.getElementById('next-piece');
+        const nextCtx = nextCanvas.getContext('2d');
         const ROWS = 20;
         const COLS = 10;
         const BLOCK_SIZE = 30;
         const COLORS = ['#FF0D72', '#0DC2FF', '#0DFF72', '#F538FF', '#FF8E0D', '#FFE138', '#3877FF'];
 
         let board = Array(ROWS).fill().map(() => Array(COLS).fill(0));
+        let score = 0;
+        let level = 1;
+        let lines = 0;
         let piece = getRandomPiece();
+        let nextPiece = getRandomPiece();
+        let gameSpeed = 500;
+        let gameInterval;
 
         function getRandomPiece() {
             const pieces = [
@@ -129,16 +171,47 @@
             });
         }
 
+        function updateScore() {
+            document.getElementById('score').textContent = score;
+            document.getElementById('level').textContent = level;
+            document.getElementById('lines').textContent = lines;
+        }
+
+        function drawNextPiece() {
+            nextCtx.fillStyle = '#2a2a2a';
+            nextCtx.fillRect(0, 0, nextCanvas.width, nextCanvas.height);
+
+            const offsetX = (nextCanvas.width / BLOCK_SIZE - nextPiece.shape[0].length) / 2;
+            const offsetY = (nextCanvas.height / BLOCK_SIZE - nextPiece.shape.length) / 2;
+
+            nextPiece.shape.forEach((row, y) => {
+                row.forEach((value, x) => {
+                    if (value) {
+                        nextCtx.fillStyle = nextPiece.color;
+                        nextCtx.fillRect((offsetX + x) * BLOCK_SIZE, (offsetY + y) * BLOCK_SIZE, BLOCK_SIZE, BLOCK_SIZE);
+                        nextCtx.strokeStyle = '#000000';
+                        nextCtx.strokeRect((offsetX + x) * BLOCK_SIZE, (offsetY + y) * BLOCK_SIZE, BLOCK_SIZE, BLOCK_SIZE);
+                    }
+                });
+            });
+        }
+
         function moveDown() {
             piece.y++;
             if (collision()) {
                 piece.y--;
                 merge();
                 removeRows();
-                piece = getRandomPiece();
+                piece = nextPiece;
+                nextPiece = getRandomPiece();
+                drawNextPiece();
                 if (collision()) {
-                    alert('게임 오버!');
+                    alert('게임 오버!\n최종 점수: ' + score);
                     board = Array(ROWS).fill().map(() => Array(COLS).fill(0));
+                    score = 0;
+                    level = 1;
+                    lines = 0;
+                    updateScore();
                 }
             }
         }
@@ -167,10 +240,13 @@
         }
 
         function collision() {
-            return piece.shape.some((row, y) => 
-                row.some((value, x) => 
-                    value && (board[piece.y + y] && board[piece.y + y][piece.x + x]) !== 0
-                )
+            return piece.shape.some((row, y) =>
+                row.some((value, x) => {
+                    if (!value) return false;
+                    const newY = piece.y + y;
+                    const newX = piece.x + x;
+                    return newY < 0 || newY >= ROWS || newX < 0 || newX >= COLS || board[newY][newX] !== 0;
+                })
             );
         }
 
@@ -193,6 +269,24 @@
             });
 
             if (rowsToRemove.length > 0) {
+                // 점수 계산
+                const scoreValues = [0, 100, 300, 500, 800];
+                score += scoreValues[rowsToRemove.length] || 800;
+                lines += rowsToRemove.length;
+
+                // 레벨 계산 (10줄마다 레벨 증가)
+                const newLevel = Math.floor(lines / 10) + 1;
+                if (newLevel > level) {
+                    level = newLevel;
+                    gameSpeed = Math.max(100, 500 - (level - 1) * 50);
+                    clearInterval(gameInterval);
+                    gameInterval = setInterval(() => {
+                        moveDown();
+                        draw();
+                    }, gameSpeed);
+                }
+
+                updateScore();
                 animateRowRemoval(rowsToRemove);
             }
         }
@@ -216,7 +310,6 @@
                     for (let i = 0; i < rows.length; i++) {
                         board.unshift(Array(COLS).fill(0));
                     }
-                    showVictory();
                     draw();
                 }
             }
@@ -224,31 +317,44 @@
             animate();
         }
 
-        function showVictory() {
-            const victory = document.getElementById('victory');
-            victory.style.display = 'block';
-            victory.style.animation = 'fadeOut 2s forwards';
-            setTimeout(() => {
-                victory.style.display = 'none';
-                victory.style.animation = '';
-            }, 2000);
-        }
-
         document.addEventListener('keydown', event => {
             switch (event.keyCode) {
                 case 37: moveLeft(); break;
                 case 39: moveRight(); break;
                 case 40: moveDown(); break;
-                case 38: rotate(); break;
+                case 32: rotate(); break;  // 스페이스바로 회전
+                case 38: hardDrop(); break;  // 위 화살표로 즉시 낙하
             }
             draw();
         });
 
-        setInterval(() => {
+        function hardDrop() {
+            while (!collision()) {
+                piece.y++;
+            }
+            piece.y--;
+            merge();
+            removeRows();
+            piece = nextPiece;
+            nextPiece = getRandomPiece();
+            drawNextPiece();
+            if (collision()) {
+                alert('게임 오버!\n최종 점수: ' + score);
+                board = Array(ROWS).fill().map(() => Array(COLS).fill(0));
+                score = 0;
+                level = 1;
+                lines = 0;
+                updateScore();
+            }
+        }
+
+        gameInterval = setInterval(() => {
             moveDown();
             draw();
-        }, 500);
+        }, gameSpeed);
 
+        updateScore();
+        drawNextPiece();
         draw();
     </script>
 </body>
